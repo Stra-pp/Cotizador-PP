@@ -252,6 +252,23 @@
     #printRoot .quote-doc{ border:none; }
     @page{ margin:10mm; }
   }
+
+  /* Panel de cotizaciones */
+  .cq-tabs{display:flex; gap:6px;} .cq-tabs button{border:1px solid var(--line); background:var(--white); color:var(--ink); padding:8px 16px; border-radius:999px; font-weight:700; cursor:pointer;}
+  .cq-tabs button.active{background:var(--deep); color:#fff; border-color:var(--deep);}
+  .cq-filtros{display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end;} .cq-filtros>div{min-width:140px;} .cq-filtros .cq-buscar{flex:1; min-width:220px;}
+  .cq-kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px;}
+  .cq-kpi{background:var(--white); border:1px solid var(--line); border-radius:14px; padding:12px 14px;} .cq-kpi span{display:block; font-size:12px; color:#7a6a58;} .cq-kpi b{display:block; font-size:24px; color:var(--deep); line-height:1.2;} .cq-kpi i{font-style:normal; font-size:11.5px; color:#8a8378;}
+  .cq-grupo{font-size:12px; font-weight:700; color:#7a6a58; margin:14px 0 6px; text-transform:uppercase; letter-spacing:.4px;}
+  .cq-item{display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1.1fr) auto; gap:12px; align-items:center; background:var(--white); border:1px solid var(--line); border-radius:12px; padding:10px 14px; margin-bottom:8px;}
+  .cq-titulo{display:flex; flex-wrap:wrap; align-items:center; gap:6px;} .cq-canal{font-size:11.5px; color:#7a6a58;} .cq-tipo{font-size:11px; padding:2px 8px; border-radius:999px; background:var(--sand2); color:var(--deep);}
+  .cq-valor b{font-size:16px;} .cq-acc{display:flex; gap:6px; flex-wrap:wrap;}
+  .cq-chip{font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px;} .cq-chip.cq-ok{background:#e1f0e6; color:#2f7d4f;} .cq-chip.cq-amb{background:#faecd2; color:#8a5a0c;} .cq-chip.cq-rojo{background:#f6dde1; color:#a80c28;}
+  .cq-leyenda{font-size:12px; color:#7a6a58; margin:-4px 0 14px;} .cq-leyenda .cq-ok{color:#2f7d4f;} .cq-leyenda .cq-amb{color:#b8842e;} .cq-leyenda .cq-rojo{color:#a80c28;}
+  .cq-fila{display:grid; grid-template-columns:120px minmax(0,1fr) minmax(220px,auto); gap:12px; align-items:center; margin-bottom:8px;} .cq-barra{background:var(--sand2); border-radius:6px; height:14px;} .cq-barra div{height:14px; border-radius:6px; background:var(--teal); opacity:.6;} .cq-cifras{font-size:12px; color:#6a5a48; text-align:right; white-space:nowrap;}
+  .cq-doble{display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px;} .cq-cli{display:flex; justify-content:space-between; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px;}
+  .cq-semanas{display:flex; gap:10px; align-items:flex-end;} .cq-sem{flex:1; text-align:center;} .cq-pares{display:flex; gap:3px; align-items:flex-end; justify-content:center; height:90px;} .cq-b1,.cq-b2{width:14px; border-radius:3px;} .cq-b1{background:var(--teal); opacity:.65;} .cq-b2{background:var(--gold);} .cq-l1{color:var(--teal);} .cq-l2{color:var(--gold);} .cq-nums{font-size:11px; color:#6a5a48;}
+  @media (max-width:760px){ .cq-item{grid-template-columns:1fr;} .cq-fila{grid-template-columns:1fr;} .cq-cifras{text-align:left;} }
 </style>
 </head>
 <body>
@@ -4114,42 +4131,118 @@ function agrupar(recs){
     .sort((a,b)=>b.ultima.fecha.localeCompare(a.ultima.fecha));
 }
 const idx = (aj, n) => n ? (aj/n).toFixed(1) : '0.0';
+/* ---------- Panel de cotizaciones: lista (trabajo) e índices (análisis) en vistas separadas ---------- */
+const IDX_VERDE = 0.25, IDX_ROJO = 0.50;
+const idxN = (aj, n) => n ? aj/n : 0;
+function chipIdx(i){ const c = i<IDX_VERDE ? 'cq-ok' : (i<IDX_ROJO ? 'cq-amb' : 'cq-rojo'); return `<span class="cq-chip ${c}">${i.toFixed(2)}</span>`; }
+const CANAL_ICO = {tel:'💬 WhatsApp', em:'✉️ Correo', ig:'📷 Instagram', fb:'👍 Facebook', tt:'🎵 TikTok'};
+const PERIODOS = {hoy:'Hoy', '7d':'Últimos 7 días', '30d':'Últimos 30 días', mes:'Este mes', todo:'Todo'};
+function inicioPeriodo(p){
+  const hoy = new Date(); hoy.setHours(0,0,0,0);
+  if(p==='hoy') return fmtYMD(hoy);
+  if(p==='7d'){ const d = new Date(hoy); d.setDate(d.getDate()-6); return fmtYMD(d); }
+  if(p==='30d'){ const d = new Date(hoy); d.setDate(d.getDate()-29); return fmtYMD(d); }
+  if(p==='mes') return fmtYMD(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
+  return '';
+}
+function horaEC(iso){ try{ return new Date(iso).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:TZ_EC}); }catch(e){ return ''; } }
+function etiquetaDia(ymd){
+  const hoy = ymdEC(new Date().toISOString()), ayer = fmtYMD(addDays(parseYMD(hoy),-1));
+  return ymd===hoy ? 'Hoy' : (ymd===ayer ? 'Ayer' : fmtLong(parseYMD(ymd)));
+}
+// Fechas de la estadía o del servicio de una cotización, en corto
+function fechasCot(r){
+  try{
+    const s = r.snapshot || {};
+    if(r.tipoClave==='h'){
+      let ini, n;
+      if(s.categoria==='festivo'){ const pk = CFG.paquetesFestivos[s.festPaquete]; ini = parseYMD(s.festCheckin || pk.checkin[s.festDuracion]); n = NOCHES_PAQUETE[s.festDuracion]; }
+      else { ini = parseYMD(s.fecha); n = s.noches || 1; }
+      return fechaCorta(ini)+' → '+fechaCorta(addDays(ini,n))+' · '+n+' noche'+(n>1?'s':'');
+    }
+    return s.fecha ? fechaCorta(parseYMD(s.fecha)) : '';
+  }catch(e){ return ''; }
+}
 async function renderCotizaciones(){
   const el = document.getElementById('tab-historial'); const todo = verTodo(CURRENT_USER);
   await cargarCotizaciones(true);
-  const f = window.__cotFiltro || (window.__cotFiltro = {usuario:'', q:'', tipo:''});
-  let recs = QUOTES.filter(r=> todo || (r.usuario && r.usuario.id===CURRENT_USER.id));
-  const usuarios = [...new Map(recs.map(r=>[r.usuario.id, r.usuario.nombre])).entries()];
+  const f = window.__cotFiltro || (window.__cotFiltro = {usuario:'', q:'', tipo:'', periodo:'30d', estado:'', vista:'c', todosClientes:false});
+  if(!f.periodo) f.periodo = '30d'; if(!f.vista) f.vista = 'c';
+  const base = QUOTES.filter(r=> todo || (r.usuario && r.usuario.id===CURRENT_USER.id));
+  const usuarios = [...new Map(base.map(r=>[r.usuario.id, r.usuario.nombre])).entries()];
+  const tipos = [...new Set(QUOTES.map(r=>r.tipo))];
+  let recs = base;
   if(todo && f.usuario) recs = recs.filter(r=>r.usuario.id===f.usuario);
   if(f.tipo) recs = recs.filter(r=>r.tipo===f.tipo);
   const q = f.q.trim().toLowerCase();
-  if(q) recs = recs.filter(r=>(r.cliente||'').toLowerCase().includes(q) || (r.telefono||'').includes(q.replace(/\D/g,'')||'§') || (r.usuarioRed||'').toLowerCase().includes(q.replace(/^@/,'')) || (r.folio||'').toLowerCase().includes(q));
-  const quotes = agrupar(recs); const nAj = quotes.reduce((s,x)=>s+x.ajustes, 0);
-  const porUsuario = [...quotes.reduce((m,x)=>{ const k = x.owner.id; const o = m.get(k) || {nombre:x.owner.nombre, n:0, aj:0, total:0}; o.n++; o.aj += x.ajustes; o.total += x.ultima.total; m.set(k,o); return m; }, new Map()).values()].sort((a,b)=>b.n-a.n);
-  const porCliente = [...quotes.reduce((m,x)=>{ const k = x.clave || ('s/c-'+x.folio); const o = m.get(k) || {etiqueta:x.etiqueta, cliente:x.cliente, n:0, aj:0, ult:'', users:new Set()}; o.n++; o.aj += x.ajustes; if(x.ultima.fecha>o.ult){ o.ult = x.ultima.fecha; o.cliente = x.cliente || o.cliente; } if(!o.cliente && x.cliente) o.cliente = x.cliente; o.users.add(x.owner.nombre); m.set(k,o); return m; }, new Map()).values()].sort((a,b)=>b.aj-a.aj||b.n-a.n);
-  const tipos = [...new Set(QUOTES.map(r=>r.tipo))];
+  if(q && f.vista==='c') recs = recs.filter(r=>(r.cliente||'').toLowerCase().includes(q) || (r.telefono||'').includes(q.replace(/\D/g,'')||'§') || (r.usuarioRed||'').toLowerCase().includes(q.replace(/^@/,'')) || (r.folio||'').toLowerCase().includes(q));
+  const desde = inicioPeriodo(f.periodo);
+  let quotes = agrupar(recs).filter(x=> !desde || ymdEC(x.ultima.fecha) >= desde);
+  if(f.vista==='c' && f.estado==='aj') quotes = quotes.filter(x=>x.ajustes>0);
+  if(f.vista==='c' && f.estado==='sin') quotes = quotes.filter(x=>x.ajustes===0);
+  const nAj = quotes.reduce((s,x)=>s+x.ajustes, 0), nConAj = quotes.filter(x=>x.ajustes>0).length;
+  const valor = quotes.reduce((s,x)=>s+x.ultima.total, 0);
+  const kpi = (l,v,s)=>`<div class="cq-kpi"><span>${l}</span><b>${v}</b><i>${s||'&nbsp;'}</i></div>`;
+  const filtros = `<div class="cq-filtros">
+      <div><label>Período</label><select id="cq_per">${Object.keys(PERIODOS).map(k=>`<option value="${k}" ${f.periodo===k?'selected':''}>${PERIODOS[k]}</option>`).join('')}</select></div>
+      ${todo?`<div><label>Asesora</label><select id="cq_user"><option value="">Todas</option>${usuarios.map(([id,n])=>`<option value="${esc(id)}" ${f.usuario===id?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`:''}
+      <div><label>Tipo</label><select id="cq_tipo"><option value="">Todos</option>${tipos.map(t=>`<option ${f.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
+      ${f.vista==='c'?`<div><label>Estado</label><select id="cq_estado"><option value="">Todas</option><option value="aj" ${f.estado==='aj'?'selected':''}>Con ajustes</option><option value="sin" ${f.estado==='sin'?'selected':''}>Sin ajustes</option></select></div>
+      <div class="cq-buscar"><label>Buscar</label><input type="text" id="cq_q" placeholder="Cliente, teléfono, usuario, correo o N.º" value="${esc(f.q)}"></div>`:''}
+    </div>`;
+  let cuerpo = '';
+  if(f.vista==='c'){
+    // ---- Vista de trabajo: lista de cotizaciones, agrupadas por día ----
+    let g = '';
+    const items = quotes.slice(0,300).map(x=>{
+      const dia = ymdEC(x.ultima.fecha); let cab = '';
+      if(dia!==g){ g = dia; cab = `<div class="cq-grupo">${esc(etiquetaDia(dia))}</div>`; }
+      const canal = CANAL_ICO[canalDe(x.ultima)] || CANAL_ICO.tel;
+      return cab + `<div class="cq-item">
+        <div class="cq-main"><div class="cq-titulo"><b>${esc(x.cliente||x.etiqueta)||'<span class="muted">(sin nombre)</span>'}</b><span class="cq-canal">${canal}</span><span class="cq-tipo">${esc(x.tipo)}</span></div>
+          <div class="muted">${x.cliente?esc(x.etiqueta)+' · ':''}${esc(x.folio)}${fechasCot(x.ultima)?' · '+esc(fechasCot(x.ultima)):''}</div></div>
+        <div class="cq-valor"><b>${money(x.ultima.total)}</b><div class="muted">V${x.ultima.version}${x.ajustes?` · ${x.ajustes} ajuste${x.ajustes>1?'s':''}`:''}${todo?' · '+esc(x.owner.nombre):''} · ${esc(horaEC(x.ultima.fecha))}</div></div>
+        <div class="cq-acc"><button class="btn small" data-abrir="${esc(x.folio)}">Abrir / ajustar</button> <button class="btn secondary small" data-ver="${esc(x.folio)}">Versiones</button></div></div>`;
+    }).join('');
+    cuerpo = `<div class="cq-kpis">${kpi('Cotizaciones', quotes.length, 'en el período')}${kpi('Valor cotizado', money(valor), '')}${kpi('Cotización promedio', quotes.length?money(valor/quotes.length):'$0.00', '')}${kpi('Con ajustes', nConAj, quotes.length?Math.round(nConAj/quotes.length*100)+'% del total':'')}</div>
+      ${items || '<div class="card muted" style="text-align:center;">No hay cotizaciones con estos filtros.</div>'}`;
+  } else {
+    // ---- Vista de análisis: índices de ajustes ----
+    const porUsuario = [...quotes.reduce((m,x)=>{ const k = x.owner.id; const o = m.get(k) || {nombre:x.owner.nombre, n:0, aj:0, total:0}; o.n++; o.aj += x.ajustes; o.total += x.ultima.total; m.set(k,o); return m; }, new Map()).values()].sort((a,b)=>b.total-a.total);
+    const porCliente = [...quotes.reduce((m,x)=>{ const k = x.clave || ('s/c-'+x.folio); const o = m.get(k) || {etiqueta:x.etiqueta, cliente:x.cliente, n:0, aj:0}; o.n++; o.aj += x.ajustes; if(!o.cliente && x.cliente) o.cliente = x.cliente; m.set(k,o); return m; }, new Map()).values()].sort((a,b)=>b.aj-a.aj||b.n-a.n);
+    const maxTot = Math.max(1, ...porUsuario.map(u=>u.total));
+    // semanas (lunes a domingo): últimas 6, con los filtros de asesora y tipo
+    const lunes = d=>{ const x = new Date(d); x.setHours(0,0,0,0); x.setDate(x.getDate()-((x.getDay()+6)%7)); return x; };
+    const hoyL = lunes(new Date()), sem = [];
+    for(let i=5;i>=0;i--){ const ini = new Date(hoyL); ini.setDate(ini.getDate()-7*i); sem.push({ini, q:0, a:0}); }
+    recs.forEach(r=>{ const d = parseYMD(ymdEC(r.fecha)); const l = lunes(d).getTime(); const s = sem.find(x=>x.ini.getTime()===l); if(s){ if(r.version===1) s.q++; else s.a++; } });
+    const maxS = Math.max(1, ...sem.map(s=>Math.max(s.q,s.a)));
+    cuerpo = `<div class="cq-kpis">${kpi('Índice de ajustes', idxN(nAj,quotes.length).toFixed(2), 'ajustes ÷ cotizaciones')}${kpi('Cotizaciones', quotes.length, '')}${kpi('Ajustes', nAj, '')}${kpi('Ajustes por cotización ajustada', nConAj?(nAj/nConAj).toFixed(1):'0.0', '')}</div>
+      <div class="cq-leyenda"><span class="cq-ok">●</span> menos de ${IDX_VERDE.toFixed(2)} &nbsp; <span class="cq-amb">●</span> de ${IDX_VERDE.toFixed(2)} a ${IDX_ROJO.toFixed(2)} &nbsp; <span class="cq-rojo">●</span> más de ${IDX_ROJO.toFixed(2)} &nbsp;·&nbsp; Un <b>ajuste</b> es guardar de nuevo una cotización con cambios de precio, fechas, habitaciones o servicio.</div>
+      ${todo?`<div class="card"><h3>Por asesora</h3><div class="muted" style="margin-bottom:8px;">La barra es el valor cotizado; a la derecha, sus cotizaciones, ajustes e índice.</div>
+        ${porUsuario.map(u=>`<div class="cq-fila"><div>${esc(u.nombre)}</div><div class="cq-barra"><div style="width:${Math.round(u.total/maxTot*100)}%"></div></div><div class="cq-cifras">${money(u.total)} · ${u.n} cot. · ${u.aj} aj. ${chipIdx(idxN(u.aj,u.n))}</div></div>`).join('')||'<div class="muted">Sin datos.</div>'}</div>`:''}
+      <div class="cq-doble">
+        <div class="card"><h3>Clientes con más ajustes</h3>
+          ${(f.todosClientes?porCliente.slice(0,200):porCliente.slice(0,8)).map(c=>`<div class="cq-cli"><span><b>${esc(c.cliente||c.etiqueta)||'(sin nombre)'}</b> ${c.cliente?`<span class="muted">${esc(c.etiqueta)}</span>`:''}</span><span class="cq-cifras">${c.n} cot. · ${c.aj} aj. ${chipIdx(idxN(c.aj,c.n))}</span></div>`).join('')||'<div class="muted">Sin datos.</div>'}
+          ${porCliente.length>8?`<button class="btn secondary small" id="cq_todosCli" style="margin-top:8px;">${f.todosClientes?'Ver menos':'Ver todos ('+porCliente.length+')'}</button>`:''}</div>
+        <div class="card"><h3>Cotizaciones y ajustes por semana</h3>
+          <div class="cq-semanas">${sem.map(s=>`<div class="cq-sem"><div class="cq-pares"><div class="cq-b1" title="Cotizaciones: ${s.q}" style="height:${Math.round(s.q/maxS*84)}px"></div><div class="cq-b2" title="Ajustes: ${s.a}" style="height:${s.a?Math.max(3,Math.round(s.a/maxS*84)):0}px"></div></div><div class="muted">${pad2(s.ini.getDate())}/${pad2(s.ini.getMonth()+1)}</div><div class="cq-nums">${s.q} · ${s.a}</div></div>`).join('')}</div>
+          <div class="muted" style="margin-top:6px;"><span class="cq-l1">■</span> Cotizaciones &nbsp; <span class="cq-l2">■</span> Ajustes &nbsp;(semana que empieza el lunes)</div></div>
+      </div>`;
+  }
   el.innerHTML = `
-    <div class="topbar"><div><h2>${todo?'Cotizaciones del equipo':'Mis cotizaciones'}</h2>
-      <div class="muted">Cada cotización se guarda por versiones. Un <b>ajuste</b> es guardar de nuevo una cotización con cambios de precio, fechas, habitaciones o servicio. <b>Índice = ajustes ÷ cotizaciones</b> (por cliente, identificado por su teléfono).</div></div></div>
-    <div class="card">
-      <div class="row">
-        ${todo?`<div><label>Usuario</label><select id="cq_user"><option value="">Todos</option>${usuarios.map(([id,n])=>`<option value="${esc(id)}" ${f.usuario===id?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`:''}
-        <div><label>Tipo</label><select id="cq_tipo"><option value="">Todos</option>${tipos.map(t=>`<option ${f.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
-        <div><label>Buscar (cliente, teléfono o N.º)</label><input type="text" id="cq_q" value="${esc(f.q)}"></div>
-      </div>
-      <div class="kpis"><div class="kpi"><b>${quotes.length}</b><span>cotizaciones</span></div><div class="kpi"><b>${nAj}</b><span>ajustes</span></div><div class="kpi"><b>${idx(nAj, quotes.length)}</b><span>índice de ajustes</span></div></div>
-    </div>
-    ${todo?`<div class="card"><h3>Índice por usuario</h3><table class="tbl"><tr><th>Usuario</th><th>Cotizaciones</th><th>Ajustes</th><th>Índice</th><th style="text-align:right;">Total cotizado</th></tr>
-      ${porUsuario.map(u=>`<tr><td>${esc(u.nombre)}</td><td>${u.n}</td><td>${u.aj}</td><td>${idx(u.aj,u.n)}</td><td style="text-align:right;">${money(u.total)}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">Sin datos.</td></tr>'}</table></div>`:''}
-    <div class="card"><h3>Índice por cliente</h3><table class="tbl"><tr><th>Cliente</th><th>Teléfono / usuario</th>${todo?'<th>Atendido por</th>':''}<th>Cotizaciones</th><th>Ajustes</th><th>Índice</th></tr>
-      ${porCliente.slice(0,200).map(c=>`<tr><td>${esc(c.cliente)||'<span class="muted">(sin nombre)</span>'}</td><td>${esc(c.etiqueta)||'—'}</td>${todo?`<td>${esc([...c.users].join(', '))}</td>`:''}<td>${c.n}</td><td>${c.aj}</td><td>${idx(c.aj,c.n)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">Sin cotizaciones todavía.</td></tr>'}</table></div>
-    <div class="card"><h3>Cotizaciones</h3><table class="tbl"><tr><th>N.º</th><th>Versión</th><th>Tipo</th><th>Cliente</th>${todo?'<th>Usuario</th>':''}<th>Última</th><th style="text-align:right;">Total</th><th></th></tr>
-      ${quotes.slice(0,300).map(x=>`<tr><td>${esc(x.folio)}</td><td>V${x.ultima.version}${x.ajustes?` · ${x.ajustes} ajuste${x.ajustes>1?'s':''}`:''}</td><td>${esc(x.tipo)}</td><td>${esc(x.cliente)||'—'}<br><span class="muted" style="font-size:11px;">${esc(x.etiqueta)}</span></td>${todo?`<td>${esc(x.owner.nombre)}</td>`:''}<td>${esc(ymdEC(x.ultima.fecha))}</td><td style="text-align:right;">${money(x.ultima.total)}</td>
-        <td style="white-space:nowrap;"><button class="btn small" data-abrir="${esc(x.folio)}">Abrir / ajustar</button> <button class="btn secondary small" data-ver="${esc(x.folio)}">Versiones</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">Sin cotizaciones todavía.</td></tr>'}</table></div>`;
+    <div class="topbar"><div><h2>${todo?'Cotizaciones del equipo':'Mis cotizaciones'}</h2></div>
+      <div class="cq-tabs"><button data-v="c" class="${f.vista==='c'?'active':''}">Cotizaciones</button><button data-v="i" class="${f.vista==='i'?'active':''}">Índices</button></div></div>
+    <div class="card" style="padding:14px 18px;">${filtros}</div>
+    ${cuerpo}`;
   const $ = id => document.getElementById(id);
+  el.querySelectorAll('.cq-tabs [data-v]').forEach(b=> b.onclick = ()=>{ f.vista = b.dataset.v; renderCotizaciones(); });
+  $('cq_per').onchange = e=>{ f.periodo = e.target.value; renderCotizaciones(); };
   if($('cq_user')) $('cq_user').onchange = e=>{ f.usuario = e.target.value; renderCotizaciones(); };
   $('cq_tipo').onchange = e=>{ f.tipo = e.target.value; renderCotizaciones(); };
-  $('cq_q').onchange = e=>{ f.q = e.target.value; renderCotizaciones(); };
+  if($('cq_estado')) $('cq_estado').onchange = e=>{ f.estado = e.target.value; renderCotizaciones(); };
+  if($('cq_q')) $('cq_q').onchange = e=>{ f.q = e.target.value; renderCotizaciones(); };
+  if($('cq_todosCli')) $('cq_todosCli').onclick = ()=>{ f.todosClientes = !f.todosClientes; renderCotizaciones(); };
   el.querySelectorAll('[data-abrir]').forEach(b=> b.onclick = ()=>abrirCotizacion(b.dataset.abrir));
   el.querySelectorAll('[data-ver]').forEach(b=> b.onclick = ()=>verVersiones(b.dataset.ver));
 }
