@@ -485,6 +485,8 @@ function defaultConfig(){
       base:{ dom:['BB','FB','AI'], lun:['BB','FB','AI'], mar:['BB','FB','AI'], mie:['BB','FB','AI'], jue:['BB','FB','AI'], vie:['AI'], sab:['AI'], feriado:['AI'] },
       temporadas:{}
     },
+    // Días de la semana en que el hotel no recibe llegadas (0=dom … 6=sáb) desde la fecha indicada: en la "Tarifa por fecha de llegada" salen "Sin disponibilidad".
+    diasCerrados:{ dias:[2,3], desde:'2026-12-01' },
     feriadosCustom:[
       // Puentes/feriados "empaquetados" que pidió Maira (correo 29-sep-2026): el hotel tarifica
       // todo el fin de semana conectado al feriado legal, no solo el día del feriado.
@@ -627,6 +629,7 @@ function migrarConfig(cfg){
   if(!cfg.usuariosCot){ cfg.usuariosCot = usuariosPorDefecto(); cambio = true; }
   if(cfg.puentesAuto===undefined){ cfg.puentesAuto = true; cambio = true; }
   if(!cfg.planesPermitidos){ cfg.planesPermitidos = defaultConfig().planesPermitidos; cambio = true; }
+  if(!cfg.diasCerrados){ cfg.diasCerrados = defaultConfig().diasCerrados; cambio = true; }
   if(!cfg.wa){ cfg.wa = defaultConfig().wa; cambio = true; }
   if(typeof cfg.politicaHospedaje==='string' && /Los valores abonados no son reembolsables/.test(cfg.politicaHospedaje)){ // leyenda retirada de las cotizaciones
     cfg.politicaHospedaje = cfg.politicaHospedaje.replace(/\s*Los valores abonados no son reembolsables\.?/,'').trim(); cambio = true; }
@@ -1058,16 +1061,23 @@ function aplicarReglaPlanes(st){
 }
 // Tarifa por fecha de llegada: 7 fechas con la fecha pedida en el centro (3 antes y 3 después). Cada una muestra el valor
 // del hospedaje de la cotización (misma habitación y mismas noches, impuestos incluidos); las fechas pasadas no están disponibles.
+function diaCerrado(d){ const c = CFG.diasCerrados; return !!(c && (c.dias||[]).includes(d.getDay()) && (!c.desde || fmtYMD(d) >= c.desde)); }
+// Fechas cerradas dentro de una estadía: la llegada y cada noche (la mañana de salida no cuenta). Devuelve [] si todo está abierto.
+function fechasCerradasEstadia(inicio, noches){ const r = []; for(let i=0;i<Math.max(1,noches);i++){ const d = addDays(inicio,i); if(diaCerrado(d)) r.push(d); } return r; }
+function avisoCerrado(fechas, esVisita){
+  const lista = fechas.map(d=>pad2(d.getDate())+'/'+pad2(d.getMonth()+1)).join(', ');
+  return `<div class="qd-header"><h1>Playa Paraíso</h1><div class="qd-sub">Sin disponibilidad</div></div><div class="qd-body"><div class="warn danger" data-cerrado="1"><b>Sin disponibilidad</b> para ${esVisita?'esta fecha':'estas fechas'}: ${lista}.</div><div class="small-note">Prueba con otra fecha${esVisita?'':' o ajusta las noches'}.</div></div>`;
+}
 function tiraFechasHosp(st){
   if(st.categoria==='festivo' || st.promocionManual || !(st.lineas||[]).some(l=>l.categoria!=='rack')) return null;
   const tf = taxFactor(), inicio = parseYMD(st.fecha), hoy = new Date(); hoy.setHours(0,0,0,0);
   const DN = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'], MES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'], items = [];
   for(let i=-3;i<=3;i++){
-    const d = addDays(inicio,i), pasada = i!==0 && d.getTime()<hoy.getTime();
-    const tot = pasada ? null : st.lineas.reduce((s,l)=> s + planTotalSinImpuestos(fmtYMD(d), st.noches, l.categoria, st.promocionManual, l.tipoHab, l.ocupacion, l.plan, l.rackTipo), 0);
+    const d = addDays(inicio,i), pasada = i!==0 && d.getTime()<hoy.getTime(), cerrado = diaCerrado(d);
+    const tot = (pasada || cerrado) ? null : st.lineas.reduce((s,l)=> s + planTotalSinImpuestos(fmtYMD(d), st.noches, l.categoria, st.promocionManual, l.tipoHab, l.ocupacion, l.plan, l.rackTipo), 0);
     const n = d.getDate()+(d.getDate()===1?' '+MES[d.getMonth()]:'');
     const soloAI = tot!==null && st.lineas.some(l=>l.categoria!=='rack' && l.plan!=='AI' && Array.from({length:st.noches},(_,k)=>!planPermitidoNoche(l.plan, addDays(d,k))).some(Boolean));
-    items.push({fecha:fmtYMD(d), precio: tot===null?null:tot*tf, dia:DN[d.getDay()], n, lbl:DN[d.getDay()]+' '+n, txt: tot===null?'No disp.':money(tot*tf)+(soloAI?'*':''), nd: tot===null, sel: i===0, star: soloAI});
+    items.push({fecha:fmtYMD(d), precio: tot===null?null:tot*tf, dia:DN[d.getDay()], n, lbl:DN[d.getDay()]+' '+n, txt: cerrado?'Sin disponibilidad':tot===null?'No disp.':money(tot*tf)+(soloAI?'*':''), nd: tot===null, cerrado, sel: i===0, star: soloAI});
   }
   return items;
 }
@@ -1085,7 +1095,7 @@ function tiraHtmlHosp(tira){
   if(!tira) return '';
   return `<div class="qd-section-title">Tarifa por fecha de llegada</div>
       <div style="display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px;">
-        ${tira.map(t=>`<div style="border:${t.sel?'2px solid #B8102E':'1px solid #E7D9C6'}; border-radius:8px; padding:6px 0; text-align:center; line-height:1.3; min-width:0; overflow:hidden;"><div style="font-size:10px; color:#7a6a58;">${t.dia}</div><div style="font-size:12.5px; font-weight:700;">${t.n}</div><div style="font-size:${t.nd?'8.5':'9.5'}px; letter-spacing:-0.3px; font-weight:700; margin-top:5px; white-space:nowrap; color:${t.nd?'#9a8a78':'inherit'};">${t.txt}</div></div>`).join('')}
+        ${tira.map(t=>`<div style="border:${t.sel?'2px solid #B8102E':'1px solid #E7D9C6'}; border-radius:8px; padding:6px 0; text-align:center; line-height:1.3; min-width:0; overflow:hidden;"><div style="font-size:10px; color:#7a6a58;">${t.dia}</div><div style="font-size:12.5px; font-weight:700;">${t.n}</div><div style="font-size:${t.cerrado?'8':t.nd?'8.5':'9.5'}px; letter-spacing:-0.3px; font-weight:700; margin-top:${t.cerrado?'3':'5'}px; white-space:${t.cerrado?'normal':'nowrap'}; word-break:normal; color:${t.nd?'#9a8a78':'inherit'};">${t.txt}</div></div>`).join('')}
       </div>
       <div class="small-note" style="margin-top:6px;">${tiraNotaCompleta(tira)}</div>`;
 }
@@ -1425,6 +1435,7 @@ function computeHospedajeFestivo(st){
   const noches = NOCHES_PAQUETE[st.festDuracion];
   const fi = festInicio(st); const inicio = fi.inicio;
   renderFestLineasCard(st); actualizarFestFechaUI(st);
+  { const cer = fechasCerradasEstadia(inicio, noches); if(cer.length){ document.getElementById('h_result').innerHTML = avisoCerrado(cer,false); document.getElementById('h_waText').value = ''; window.__blocksHospedaje = null; return; } }
 
   if(st.festLineas.length===0){
     document.getElementById('h_result').innerHTML = `<div class="empty-note">Agrega al menos una habitación al paquete para ver la cotización.</div>`;
@@ -1614,6 +1625,7 @@ function computeHospedaje(){
 
   const f = st.mostrarSinImp ? (x=>x) : (x=>x*taxFactor());
 
+  { const cer = fechasCerradasEstadia(inicio, st.noches); if(cer.length){ document.getElementById('h_result').innerHTML = avisoCerrado(cer,false); document.getElementById('h_waText').value = ''; window.__blocksHospedaje = null; return; } }
   if(st.lineas.length===0){
     const emptyHtml = `<div class="empty-note">Agrega al menos una habitación para ver la cotización.</div>`;
     document.getElementById('h_result').innerHTML = emptyHtml;
@@ -2214,6 +2226,7 @@ function computePool(){
   const st = poolState();
   const fechaVisita = parseYMD(st.fecha);
   const info = getDayInfo(fechaVisita);
+  if(diaCerrado(fechaVisita)){ document.getElementById('p_result').innerHTML = avisoCerrado([fechaVisita],true); document.getElementById('p_waText').value = ''; window.__blocksPoolday = null; return; }
   const esFeriadoPD = info.tipo==='feriado'; // incluye los días puente
   const tf0 = CFG.poolday.tarifaFeriado && CFG.poolday.tarifaFeriado.regular;
   const usaTarifaFeriado = esFeriadoPD && st.tipo==='regular' && !!tf0;
@@ -2632,7 +2645,7 @@ function drawQuoteOps(ctx, ops, width, pad, contentW, imgMap){
         ctx.textAlign = "center";
         ctx.font = "700 12.5px 'Work Sans'"; ctx.fillStyle = BRAND.gray; ctx.fillText(it.dia, cx, op.y+22);
         ctx.font = "700 19px 'Work Sans'"; ctx.fillStyle = BRAND.ink; ctx.fillText(String(it.n), cx, op.y+46);
-        ctx.font = it.nd ? "600 11px 'Work Sans'" : "700 12.5px 'Work Sans'"; ctx.fillStyle = it.nd ? BRAND.gray : BRAND.ink; ctx.fillText(it.txt, cx, op.y+66);
+        ctx.font = it.cerrado ? "600 10px 'Work Sans'" : it.nd ? "600 11px 'Work Sans'" : "700 12.5px 'Work Sans'"; ctx.fillStyle = it.nd ? BRAND.gray : BRAND.ink; ctx.fillText(it.txt, cx, op.y+66);
       });
       ctx.textAlign = "left"; ctx.font = "500 13.5px 'Work Sans'"; ctx.fillStyle = BRAND.gray;
       let cy = op.y + op.tileH + 20; op.capLines.forEach(l=>{ ctx.fillText(l, pad, cy); cy += 19; });
@@ -4045,7 +4058,7 @@ async function guardarCotizacion(key, opts){
   if(!CURRENT_USER){ showToast('Inicia sesión para guardar'); return null; }
   T.compute();
   const blocks = T.blocks();
-  if(!blocks){ avisoCotizacion(key, 'Completa la cotización (habitación, fechas o personas) antes de guardarla o descargarla.'); return null; }
+  if(!blocks){ const rEl = document.getElementById(key+'_result'); const cerr = rEl && rEl.querySelector('[data-cerrado]'); avisoCotizacion(key, cerr ? 'Esa fecha no tiene disponibilidad. Cambia la fecha para poder guardar o descargar.' : 'Completa la cotización (habitación, fechas o personas) antes de guardarla o descargarla.'); return null; }
   const canal = canalDe(st), clave = claveCliente(st);
   if(!clave){
     if(canal==='tel') avisoCotizacion(key, 'Falta el teléfono / WhatsApp del cliente. Escríbelo en el campo de arriba para poder guardar y descargar: con él llevamos el índice de ajustes.', 'tel');
