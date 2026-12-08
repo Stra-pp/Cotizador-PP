@@ -486,7 +486,7 @@ function defaultConfig(){
       temporadas:{}
     },
     // Días de la semana en que el hotel no recibe llegadas (0=dom … 6=sáb) desde la fecha indicada: en la "Tarifa por fecha de llegada" salen "Sin disponibilidad".
-    diasCerrados:{ dias:[2,3], desde:'2026-12-01' },
+    diasCerrados:{ dias:[2,3], desde:'2026-12-01', excepciones:['2026-12-29','2026-12-30'] }, // excepciones: fechas que sí abren aunque caigan en un día cerrado
     feriadosCustom:[
       // Puentes/feriados "empaquetados" que pidió Maira (correo 29-sep-2026): el hotel tarifica
       // todo el fin de semana conectado al feriado legal, no solo el día del feriado.
@@ -630,6 +630,7 @@ function migrarConfig(cfg){
   if(cfg.puentesAuto===undefined){ cfg.puentesAuto = true; cambio = true; }
   if(!cfg.planesPermitidos){ cfg.planesPermitidos = defaultConfig().planesPermitidos; cambio = true; }
   if(!cfg.diasCerrados){ cfg.diasCerrados = defaultConfig().diasCerrados; cambio = true; }
+  else if(!cfg.diasCerrados.excepciones){ cfg.diasCerrados.excepciones = defaultConfig().diasCerrados.excepciones.slice(); cambio = true; }
   if(!cfg.wa){ cfg.wa = defaultConfig().wa; cambio = true; }
   if(typeof cfg.politicaHospedaje==='string' && /Los valores abonados no son reembolsables/.test(cfg.politicaHospedaje)){ // leyenda retirada de las cotizaciones
     cfg.politicaHospedaje = cfg.politicaHospedaje.replace(/\s*Los valores abonados no son reembolsables\.?/,'').trim(); cambio = true; }
@@ -1061,7 +1062,7 @@ function aplicarReglaPlanes(st){
 }
 // Tarifa por fecha de llegada: 7 fechas con la fecha pedida en el centro (3 antes y 3 después). Cada una muestra el valor
 // del hospedaje de la cotización (misma habitación y mismas noches, impuestos incluidos); las fechas pasadas no están disponibles.
-function diaCerrado(d){ const c = CFG.diasCerrados; return !!(c && (c.dias||[]).includes(d.getDay()) && (!c.desde || fmtYMD(d) >= c.desde)); }
+function diaCerrado(d){ const c = CFG.diasCerrados; return !!(c && (c.dias||[]).includes(d.getDay()) && (!c.desde || fmtYMD(d) >= c.desde) && !(c.excepciones||[]).includes(fmtYMD(d))); }
 // Fechas cerradas dentro de una estadía: la llegada y cada noche (la mañana de salida no cuenta). Devuelve [] si todo está abierto.
 function fechasCerradasEstadia(inicio, noches){ const r = []; for(let i=0;i<Math.max(1,noches);i++){ const d = addDays(inicio,i); if(diaCerrado(d)) r.push(d); } return r; }
 function avisoCerrado(fechas, esVisita){
